@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>波動的水草</title>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none; /* 讓滑鼠點擊穿透到 iframe */
+        }
+        iframe {
+            border: none;
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+<iframe src="https://www.et.tku.edu.tw/"></iframe>
+<canvas id="seaCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('seaCanvas');
+    const ctx = canvas.getContext('2d');
+
+    let width, height;
+
+    // 設定畫布大小
+    function resize() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+        initSeaweeds();
+    }
+
+    const seaweeds = [];
+    const colors = ['#FFD9EC', '#FFB5B5', '#D2E9FF', '#E6CAFF', '#DDDDFF'];
+
+    function initSeaweeds() {
+        seaweeds.length = 0;
+        const count = 50;
+        const step = width / count; // 計算每根草的間隔
+        for (let i = 0; i < count; i++) {
+            seaweeds.push({
+                x: i * step + (Math.random() * step * 0.8), // 均衡分佈但保留一點隨機位置
+                height: 300 + Math.random() * 250, // 高度隨機 (300~550)
+                baseWidth: 15 + Math.random() * 15,  // 寬度設定為 30~60 (半徑 15~30)
+                segments: 20,
+                color: colors[Math.floor(Math.random() * colors.length)], // 隨機顏色
+                wavePhase: Math.random() * Math.PI * 2, // 每個草的波動起始點不同
+                swaySpeed: 0.5 + Math.random() * 1.5 // 搖晃的頻率 (速度)
+            });
+        }
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    // 泡泡類別定義
+    class Bubble {
+        constructor() {
+            this.x = Math.random() * width;
+            this.y = height + 20; // 從畫面底部下方生成
+            this.radius = Math.random() * 20 + 10; // 大小隨機 (變大)
+            this.speed = Math.random() * 1.5 + 1; // 上升速度
+            this.opacity = 0.7;
+            this.popping = false;
+            // 設定隨機破裂的高度 (畫面頂部到中間某處)
+            this.popY = Math.random() * (height * 0.5) + (height * 0.1);
+        }
+
+        update() {
+            if (this.popping) {
+                // 破裂動畫：快速變大並消失
+                this.radius += 1;
+                this.opacity -= 0.1;
+            } else {
+                // 上升動畫
+                this.y -= this.speed;
+                // 隨波逐流的左右擺動
+                this.x += Math.sin(time * 3 + this.y * 0.05) * 0.5;
+                
+                // 到達指定高度後破裂
+                if (this.y <= this.popY) {
+                    this.popping = true;
+                }
+            }
+        }
+
+        draw() {
+            if (this.opacity <= 0) return;
+            ctx.save();
+            ctx.globalAlpha = Math.max(0, this.opacity);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
+            ctx.lineWidth = 1.5;
+            
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+            
+            if (!this.popping) {
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'; // 水泡顏色為白色，透明度為0.5
+                ctx.fill();
+                ctx.stroke();
+                // 高光
+                ctx.beginPath();
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+                ctx.arc(this.x - this.radius * 0.3, this.y - this.radius * 0.3, this.radius * 0.25, 0, Math.PI * 2);
+                ctx.fill();
+            } else {
+                // 破裂時只畫邊框擴散
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+    }
+
+    const bubbles = [];
+    let time = 0;
+
+    function animate() {
+        // 清除畫布 (保留透明度以便看到背景 CSS)
+        ctx.clearRect(0, 0, width, height);
+
+        // 更新時間變數，控制波動速度
+        time += 0.02;
+
+        ctx.save();
+        ctx.globalAlpha = 0.7; // 水草透明度 0.7
+        // 繪製每一根小草
+        for (const seaweed of seaweeds) {
+            const startX = seaweed.x;
+            const startY = height;
+
+            ctx.fillStyle = seaweed.color;
+            ctx.beginPath();
+
+            let leftPoints = [];
+            let rightPoints = [];
+
+            for (let i = 0; i <= seaweed.segments; i++) {
+                // 計算進度
+                const progress = i / seaweed.segments;
+                
+                // 計算高度
+                const currentY = startY - (progress * seaweed.height);
+
+                // 波動邏輯：加入 swaySpeed 控制搖晃頻率
+                const waveOffset = Math.sin(time * seaweed.swaySpeed + seaweed.wavePhase + i * 0.3) * (progress * 20);
+
+                const currentX = startX + waveOffset;
+
+                // 計算寬度
+                const currentWidth = seaweed.baseWidth * (1 - progress * 0.6);
+
+                // 儲存座標
+                leftPoints.push({ x: currentX - currentWidth, y: currentY });
+                rightPoints.push({ x: currentX + currentWidth, y: currentY });
+            }
+
+            // 1. 繪製左邊緣
+            ctx.moveTo(leftPoints[0].x, leftPoints[0].y);
+            for (let i = 1; i < leftPoints.length; i++) {
+                ctx.lineTo(leftPoints[i].x, leftPoints[i].y);
+            }
+
+            // 2. 繪製圓頭頂端
+            {
+                const topL = leftPoints[leftPoints.length - 1];
+                const topR = rightPoints[rightPoints.length - 1];
+                const centerX = (topL.x + topR.x) / 2;
+                const centerY = (topL.y + topR.y) / 2;
+                const r = Math.hypot(topL.x - topR.x, topL.y - topR.y) / 2;
+                ctx.arc(centerX, centerY, r, Math.atan2(topL.y - centerY, topL.x - centerX), Math.atan2(topR.y - centerY, topR.x - centerX));
+            }
+
+            // 3. 繪製右邊緣
+            for (let i = rightPoints.length - 1; i >= 0; i--) {
+                ctx.lineTo(rightPoints[i].x, rightPoints[i].y);
+            }
+
+            ctx.closePath();
+            ctx.fill();
+        }
+        ctx.restore();
+
+        // --- 處理氣泡 ---
+        // 隨機生成新氣泡
+        if (Math.random() < 0.03) {
+            bubbles.push(new Bubble());
+        }
+        // 更新並繪製現有氣泡
+        for (let i = bubbles.length - 1; i >= 0; i--) {
+            bubbles[i].update();
+            bubbles[i].draw();
+            // 移除已消失的氣泡
+            if (bubbles[i].opacity <= 0) {
+                bubbles.splice(i, 1);
+            }
+        }
+
+        // 啟動下一幀動畫
+        requestAnimationFrame(animate);
+    }
+
+    animate();
+
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Sketch</title>
+
+    <link rel="stylesheet" type="text/css" href="style.css">
+
+    <script src="libraries/p5.min.js"></script>
+    <script src="libraries/p5.sound.min.js"></script>
+  </head>
+
+  <body>
+    <script src="sketch.js"></script>
+  </body>
+</html>
